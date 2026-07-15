@@ -1,56 +1,56 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '../../auth/[...nextauth]/authOptions';
-import { query, queryRows } from '../../../../utils/db';
-import { ensureCrmSchema } from '../schema';
+import { requireTenant, isSuperAdmin } from '@/packages/auth/src';
+import { ensureTenantSchema, userRepo } from '@/packages/database/src';
 import bcrypt from 'bcryptjs';
 
-type SessionUser = { isAdmin?: boolean; adminRole?: string | null };
+export async function GET() {
+  try {
+    const { session, tenantId } = await requireTenant();
+    if (!isSuperAdmin(session)) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+    try { await ensureTenantSchema(); } catch { /* non-fatal */ }
 
-function isSuperAdmin(user: SessionUser | undefined): boolean {
-  if (!user?.isAdmin) return false;
-  return !user.adminRole || user.adminRole === 'super_admin';
-}
-
-export async function GET(_req: NextRequest) {
-  const session = await getServerSession(authOptions);
-  if (!isSuperAdmin(session?.user as SessionUser)) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    const admins = await userRepo.listAdmins(tenantId);
+    return NextResponse.json({ admins });
+  } catch (err: any) {
+    if (err.message === 'Unauthorized') {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+    console.error('[CRM admins GET]', err);
+    return NextResponse.json({ admins: [] });
   }
-  await ensureCrmSchema();
-
-  const admins = await queryRows<Record<string, unknown>>(
-    `SELECT id, email, name, admin_role, created_at FROM users WHERE is_admin = 1 ORDER BY created_at ASC`
-  );
-  return NextResponse.json({ admins });
 }
 
 export async function POST(req: NextRequest) {
-  const session = await getServerSession(authOptions);
-  if (!isSuperAdmin(session?.user as SessionUser)) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  try {
+    const { session, tenantId } = await requireTenant();
+    if (!isSuperAdmin(session)) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+    try { await ensureTenantSchema(); } catch { /* non-fatal */ }
+
+    const body = await req.json();
+    const { email, password, name, admin_role = 'admin' } = body;
+
+    if (!email?.trim()) return NextResponse.json({ error: 'Email required' }, { status: 400 });
+    if (!password || password.length < 6) return NextResponse.json({ error: 'Password must be at least 6 characters' }, { status: 400 });
+    if (!['admin', 'super_admin', 'dashboard_only'].includes(admin_role)) {
+      return NextResponse.json({ error: 'Invalid role' }, { status: 400 });
+    }
+
+    const existing = await userRepo.getAdminByEmail(email.trim().toLowerCase());
+    if (existing) return NextResponse.json({ error: 'Email already exists' }, { status: 409 });
+
+    const hashedPassword = await bcrypt.hash(password, 12);
+    const admin = await userRepo.createAdmin(tenantId, email.trim().toLowerCase(), hashedPassword, name?.trim() || null, admin_role);
+
+    return NextResponse.json({ admin }, { status: 201 });
+  } catch (err: any) {
+    if (err.message === 'Unauthorized') {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+    console.error('[CRM admins POST]', err);
+    return NextResponse.json({ error: 'Server error' }, { status: 500 });
   }
-  await ensureCrmSchema();
-
-  const body = await req.json();
-  const { email, password, name, admin_role = 'admin' } = body;
-
-  if (!email?.trim()) return NextResponse.json({ error: 'email required' }, { status: 400 });
-  if (!password || password.length < 6) return NextResponse.json({ error: 'password must be at least 6 characters' }, { status: 400 });
-  if (!['admin', 'super_admin', 'dashboard_only'].includes(admin_role)) return NextResponse.json({ error: 'invalid role' }, { status: 400 });
-
-  const normalized = email.trim().toLowerCase();
-  const existing = await queryRows('SELECT id FROM users WHERE LOWER(email) = ?', [normalized]);
-  if (existing.length > 0) return NextResponse.json({ error: 'Email already in use' }, { status: 409 });
-
-  const hash = await bcrypt.hash(password, 12);
-  await query(
-    `INSERT INTO users (email, password, name, is_admin, is_vip, admin_role) VALUES (?, ?, ?, 1, 0, ?)`,
-    [normalized, hash, name?.trim() || null, admin_role]
-  );
-
-  const rows = await queryRows<Record<string, unknown>>(
-    'SELECT id, email, name, admin_role, created_at FROM users WHERE id = LAST_INSERT_ID()'
-  );
-  return NextResponse.json({ admin: rows[0] ?? null }, { status: 201 });
 }

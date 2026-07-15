@@ -1,23 +1,19 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions, setRevokedAt } from '../../auth/[...nextauth]/authOptions';
-
-type SessionUser = { isAdmin?: boolean; adminRole?: string | null };
-
-function isSuperAdmin(user: SessionUser | undefined): boolean {
-  if (!user?.isAdmin) return false;
-  return !user.adminRole || user.adminRole === 'super_admin';
-}
+import { requireTenant, isSuperAdmin, setRevokedAt } from '@/packages/auth/src';
 
 export async function POST() {
-  const session = await getServerSession(authOptions);
-  if (!isSuperAdmin(session?.user as SessionUser)) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  try {
+    const { session } = await requireTenant();
+    if (!isSuperAdmin(session)) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+    setRevokedAt(Date.now());
+    return NextResponse.json({ ok: true });
+  } catch (err: any) {
+    if (err.message === 'Unauthorized') {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+    console.error('[CRM revoke-sessions]', err);
+    return NextResponse.json({ error: 'Server error' }, { status: 500 });
   }
-
-  const now = Date.now();
-  // Update in-process memory immediately (no DB — avoids circuit breaker)
-  setRevokedAt(now);
-
-  return NextResponse.json({ ok: true, revoked_at: now });
 }

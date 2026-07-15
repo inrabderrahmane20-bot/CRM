@@ -1,9 +1,14 @@
-import { query } from './db';
+/**
+ * Backward-compatible shim — audit logging now goes through @crm/database repositories.
+ * Existing imports from '@/utils/crm-log' continue to work.
+ */
+import { auditRepo } from '@crm/database';
 
 type LogUser = {
   id?: string;
   email?: string;
   name?: string;
+  tenantId?: number;
 };
 
 export async function logCrmActivity(
@@ -15,19 +20,21 @@ export async function logCrmActivity(
   details?: Record<string, unknown>
 ) {
   if (!user) return;
+  if (!user.tenantId) {
+    console.error('[CRM log] Missing tenantId on user — skipping audit log');
+    return;
+  }
+  const tenantId = user.tenantId;
   // Fire-and-forget — logging must never break the main operation
-  query(
-    `INSERT INTO crm_admin_activity (admin_id, admin_email, admin_name, action, entity_type, entity_id, entity_name, details)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      user.id ? Number(user.id) : null,
-      user.email || null,
-      user.name || null,
-      action,
-      entityType,
-      entityId != null ? String(entityId) : null,
-      entityName || null,
-      details ? JSON.stringify(details) : null,
-    ]
-  ).catch(() => { /* non-critical */ });
+  auditRepo.logActivity(
+    tenantId,
+    user.id ? Number(user.id) : null,
+    user.email || null,
+    user.name || null,
+    action,
+    entityType,
+    entityId ?? null,
+    entityName ?? null,
+    details
+  ).catch(() => {});
 }

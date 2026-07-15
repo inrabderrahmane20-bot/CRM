@@ -1,0 +1,19 @@
+{
+  "name": "@crm/database",
+  "version": "2.0.0",
+  "private": true,
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@crm/core": "*",
+    "mariadb": "^3.4.5",
+    "opossum": "^9.0.0"
+  },
+  "devDependencies": {
+    "@types/opossum": "^8.1.9",
+    "@types/node": "^20"
+  }
+}

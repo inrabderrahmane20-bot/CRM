@@ -19,9 +19,17 @@
       }
     ],
     "paths": {
-      "@/*": ["./*"]
+      "@/*": ["./*"],
+      "@crm/core": ["./packages/core/src"],
+      "@crm/core/*": ["./packages/core/src/*"],
+      "@crm/database": ["./packages/database/src"],
+      "@crm/database/*": ["./packages/database/src/*"],
+      "@crm/auth": ["./packages/auth/src"],
+      "@crm/auth/*": ["./packages/auth/src/*"],
+      "@crm/crm": ["./packages/crm/src"],
+      "@crm/crm/*": ["./packages/crm/src/*"]
     }
   },
-  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
+  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts", "packages/**/*.ts"],
   "exclude": ["node_modules"]
 }

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/authOptions';
-import { getTableColumns, queryRows } from '../../../../utils/db';
+import { getTableColumns, queryRows } from '@crm/database';
 import { INTEGRATIONS } from '../../../../lib/config';
 
 // Optional integration: read a HOST system's `activities` catalogue so deals can be

@@ -1,20 +1,20 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '../../auth/[...nextauth]/authOptions';
-import { queryRows } from '../../../../utils/db';
-import { ensureCrmSchema } from '../schema';
-
-type SessionUser = { isAdmin?: boolean };
+import { requireTenant } from '@/packages/auth/src';
+import { dealService } from '@/packages/crm/src';
+import { ensureTenantSchema } from '@/packages/database/src';
 
 export async function GET() {
-  const session = await getServerSession(authOptions);
-  if (!(session?.user as SessionUser)?.isAdmin) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-  }
-  await ensureCrmSchema();
+  try {
+    const { session, tenantId } = await requireTenant();
+    try { await ensureTenantSchema(); } catch { /* non-fatal */ }
 
-  const stages = await queryRows(
-    'SELECT * FROM crm_pipeline_stages ORDER BY sort_order ASC'
-  );
-  return NextResponse.json({ stages });
+    const stages = await dealService.getStages(tenantId);
+    return NextResponse.json({ stages });
+  } catch (err: any) {
+    if (err.message === 'Unauthorized') {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+    console.error('[CRM stages GET]', err);
+    return NextResponse.json({ stages: [] });
+  }
 }

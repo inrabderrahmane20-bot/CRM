@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { query, queryRows, queryOne } from '../../../../utils/db';
+import { query, queryRows, queryOne } from '@crm/database';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/authOptions';
 import { INTEGRATIONS } from '../../../../lib/config';

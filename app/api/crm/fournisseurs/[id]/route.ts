@@ -1,49 +1,45 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '../../../auth/[...nextauth]/authOptions';
-import { query, queryOne } from '../../../../../utils/db';
-
-type SessionUser = { isAdmin?: boolean };
-
-const ALLOWED = ['name', 'contact_name', 'email', 'phone', 'address', 'city', 'category', 'notes', 'status'];
+import { requireTenant } from '@/packages/auth/src';
+import { supplierService, updateSupplierSchema } from '@/packages/crm/src';
+import { ensureTenantSchema } from '@/packages/database/src';
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!(session?.user as SessionUser)?.isAdmin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    const { session, tenantId } = await requireTenant();
+    try { await ensureTenantSchema(); } catch { /* non-fatal */ }
 
     const id = parseInt(params.id, 10);
     const body = await req.json();
-    const sets: string[] = [], vals: unknown[] = [];
-
-    for (const key of ALLOWED) {
-      if (key in body) {
-        sets.push(`${key} = ?`);
-        vals.push(body[key] ?? null);
-      }
+    const parsed = updateSupplierSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
     }
-    if (sets.length === 0) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 });
 
-    vals.push(id);
-    await query(`UPDATE crm_fournisseurs SET ${sets.join(', ')} WHERE id = ?`, vals);
-    const fournisseur = await queryOne('SELECT * FROM crm_fournisseurs WHERE id = ?', [id]);
+    const fournisseur = await supplierService.update(tenantId, id, parsed.data);
+    if (!fournisseur) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     return NextResponse.json({ fournisseur });
-  } catch (err) {
+  } catch (err: any) {
+    if (err.message === 'Unauthorized') {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
     console.error('[CRM fournisseur PATCH]', err);
-    return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
+    return NextResponse.json({ error: 'Server error' }, { status: 500 });
   }
 }
 
 export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!(session?.user as SessionUser)?.isAdmin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    const { session, tenantId } = await requireTenant();
+    try { await ensureTenantSchema(); } catch { /* non-fatal */ }
 
     const id = parseInt(params.id, 10);
-    await query('DELETE FROM crm_fournisseurs WHERE id = ?', [id]);
+    await supplierService.delete(tenantId, id);
     return NextResponse.json({ success: true });
-  } catch (err) {
+  } catch (err: any) {
+    if (err.message === 'Unauthorized') {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
     console.error('[CRM fournisseur DELETE]', err);
-    return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
+    return NextResponse.json({ error: 'Server error' }, { status: 500 });
   }
 }

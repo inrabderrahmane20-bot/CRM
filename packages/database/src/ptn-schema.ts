@@ -1,26 +1,32 @@
-/**
- * Self-contained schema bootstrap for the "Partenaires" module.
- *
- * Every table is prefixed `ptn_` and created with CREATE TABLE IF NOT EXISTS — it
- * owns only its own tables and never touches the host schema (same contract as the
- * core CRM). Reference data is seeded on first run.
- *
- * PTN-xxx / CON-xxx IDs are generated server-side, zero-padded to 3 digits.
- */
-import { query, queryRows } from '@/utils/db';
-import type * as mariadb from 'mariadb';
-import {
-  PTN_CATEGORIES,
-  PTN_VILLES,
-  PTN_PRIORITES,
-  PTN_STATUTS,
-  PTN_RESPONSABLES,
-} from '@/lib/partenaires';
+import { query, queryRows } from './pool';
 
 let ptnSchemaReady = false;
 let ptnSchemaInitPromise: Promise<void> | null = null;
 
-// Best-effort DDL — schema migrations must never crash a request.
+const PTN_CATEGORIES_SEED = [
+  'Hébergement', 'Transport', 'Activités', 'Restauration',
+  'Musique & Animation', 'Photo & Vidéo', 'Bien-être', 'Lieux Événementiels',
+];
+
+const PTN_VILLES_SEED = [
+  { name: 'Marrakech', code: 'MRK' },
+  { name: 'Casablanca', code: 'CASA' },
+  { name: 'Fès', code: 'FES' },
+  { name: 'Tanger', code: 'TNG' },
+  { name: 'Agadir', code: 'AGA' },
+  { name: 'Essaouira', code: 'ESS' },
+  { name: 'Rabat', code: 'RBA' },
+];
+
+const PTN_PRIORITES_SEED = [
+  { value: 'P1', label: 'P1 - Haute' },
+  { value: 'P2', label: 'P2 - Moyenne' },
+  { value: 'P3', label: 'P3 - Basse' },
+];
+
+const PTN_STATUTS_SEED = ['En discussion', 'Actif', 'Suspendu', 'Contrat Expiré'];
+const PTN_RESPONSABLES_SEED = ['Widad', 'Younes', 'Autre'];
+
 async function safe(sql: string): Promise<void> {
   try { await query(sql); } catch { /* best-effort */ }
 }
@@ -29,7 +35,6 @@ async function _runSchema(): Promise<void> {
   const cs = 'utf8mb4';
   const co = 'utf8mb4_unicode_ci';
 
-  // ── Reference / lookup table (§3) ──────────────────────────────────────────
   await safe(`CREATE TABLE IF NOT EXISTS ptn_parametres (
     id INT NOT NULL AUTO_INCREMENT,
     type VARCHAR(40) NOT NULL,
@@ -42,9 +47,9 @@ async function _runSchema(): Promise<void> {
     KEY idx_ptn_param_type (type)
   ) ENGINE=InnoDB DEFAULT CHARSET=${cs} COLLATE=${co}`);
 
-  // ── Hub: partenaires (§4) ──────────────────────────────────────────────────
   await safe(`CREATE TABLE IF NOT EXISTS ptn_partenaires (
     id VARCHAR(16) NOT NULL,
+    tenant_id INT NOT NULL DEFAULT 1,
     nom_commercial VARCHAR(255) NOT NULL,
     categorie VARCHAR(60) NULL,
     sous_categorie VARCHAR(120) NULL,
@@ -69,12 +74,13 @@ async function _runSchema(): Promise<void> {
     PRIMARY KEY (id),
     KEY idx_ptn_part_statut (statut),
     KEY idx_ptn_part_categorie (categorie),
-    KEY idx_ptn_part_ville (ville)
+    KEY idx_ptn_part_ville (ville),
+    KEY idx_ptn_partenaires_tenant (tenant_id)
   ) ENGINE=InnoDB DEFAULT CHARSET=${cs} COLLATE=${co}`);
 
-  // ── Contacts (§4) ──────────────────────────────────────────────────────────
   await safe(`CREATE TABLE IF NOT EXISTS ptn_contacts (
     id VARCHAR(16) NOT NULL,
+    tenant_id INT NOT NULL DEFAULT 1,
     partenaire_id VARCHAR(16) NOT NULL,
     nom VARCHAR(255) NOT NULL,
     fonction VARCHAR(160) NULL,
@@ -87,12 +93,13 @@ async function _runSchema(): Promise<void> {
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
-    KEY idx_ptn_contacts_part (partenaire_id)
+    KEY idx_ptn_contacts_part (partenaire_id),
+    KEY idx_ptn_contacts_tenant (tenant_id)
   ) ENGINE=InnoDB DEFAULT CHARSET=${cs} COLLATE=${co}`);
 
-  // ── Catalogue — one table, 8 service types via discriminator + JSON (§4) ────
   await safe(`CREATE TABLE IF NOT EXISTS ptn_catalogue (
     id INT NOT NULL AUTO_INCREMENT,
+    tenant_id INT NOT NULL DEFAULT 1,
     code VARCHAR(320) NULL,
     partenaire_id VARCHAR(16) NOT NULL,
     type_service VARCHAR(60) NOT NULL,
@@ -105,12 +112,13 @@ async function _runSchema(): Promise<void> {
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     KEY idx_ptn_cat_part (partenaire_id),
-    KEY idx_ptn_cat_type (type_service)
+    KEY idx_ptn_cat_type (type_service),
+    KEY idx_ptn_catalogue_tenant (tenant_id)
   ) ENGINE=InnoDB DEFAULT CHARSET=${cs} COLLATE=${co}`);
 
-  // ── Commissions (§4) ───────────────────────────────────────────────────────
   await safe(`CREATE TABLE IF NOT EXISTS ptn_commissions (
     id INT NOT NULL AUTO_INCREMENT,
+    tenant_id INT NOT NULL DEFAULT 1,
     date DATE NULL,
     partenaire_id VARCHAR(16) NOT NULL,
     service VARCHAR(255) NULL,
@@ -120,12 +128,13 @@ async function _runSchema(): Promise<void> {
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     KEY idx_ptn_comm_part (partenaire_id),
-    KEY idx_ptn_comm_date (date)
+    KEY idx_ptn_comm_date (date),
+    KEY idx_ptn_commissions_tenant (tenant_id)
   ) ENGINE=InnoDB DEFAULT CHARSET=${cs} COLLATE=${co}`);
 
-  // ── Suivi commercial (§4) ──────────────────────────────────────────────────
   await safe(`CREATE TABLE IF NOT EXISTS ptn_suivi_commercial (
     id INT NOT NULL AUTO_INCREMENT,
+    tenant_id INT NOT NULL DEFAULT 1,
     date_action DATE NULL,
     partenaire_id VARCHAR(16) NOT NULL,
     type_interaction VARCHAR(40) NULL,
@@ -135,22 +144,25 @@ async function _runSchema(): Promise<void> {
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     KEY idx_ptn_suivi_part (partenaire_id),
-    KEY idx_ptn_suivi_relance (date_relance)
+    KEY idx_ptn_suivi_relance (date_relance),
+    KEY idx_ptn_suivi_tenant (tenant_id)
   ) ENGINE=InnoDB DEFAULT CHARSET=${cs} COLLATE=${co}`);
 
-  // ── Devis header + lines (§4) ──────────────────────────────────────────────
   await safe(`CREATE TABLE IF NOT EXISTS ptn_devis (
     id INT NOT NULL AUTO_INCREMENT,
+    tenant_id INT NOT NULL DEFAULT 1,
     date_devis DATE NULL,
     client_evenement VARCHAR(255) NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
-    KEY idx_ptn_devis_date (date_devis)
+    KEY idx_ptn_devis_date (date_devis),
+    KEY idx_ptn_devis_tenant (tenant_id)
   ) ENGINE=InnoDB DEFAULT CHARSET=${cs} COLLATE=${co}`);
 
   await safe(`CREATE TABLE IF NOT EXISTS ptn_devis_lignes (
     id INT NOT NULL AUTO_INCREMENT,
+    tenant_id INT NOT NULL DEFAULT 1,
     devis_id INT NOT NULL,
     catalogue_id INT NULL,
     categorie_service VARCHAR(60) NULL,
@@ -161,7 +173,8 @@ async function _runSchema(): Promise<void> {
     prix_u_vente DECIMAL(12,2) NULL,
     sort_order INT NOT NULL DEFAULT 0,
     PRIMARY KEY (id),
-    KEY idx_ptn_dl_devis (devis_id)
+    KEY idx_ptn_dl_devis (devis_id),
+    KEY idx_ptn_devis_lignes_tenant (tenant_id)
   ) ENGINE=InnoDB DEFAULT CHARSET=${cs} COLLATE=${co}`);
 
   await seedParametres();
@@ -170,11 +183,11 @@ async function _runSchema(): Promise<void> {
 
 async function seedParametres(): Promise<void> {
   const rows: Array<[string, string, string | null, string | null, number]> = [];
-  PTN_CATEGORIES.forEach((c, i) => rows.push(['categorie', c, c, null, i]));
-  PTN_VILLES.forEach((v, i) => rows.push(['ville', v.name, v.name, v.code, i]));
-  PTN_PRIORITES.forEach((p, i) => rows.push(['priorite', p.value, p.label, null, i]));
-  PTN_STATUTS.forEach((s, i) => rows.push(['statut', s, s, null, i]));
-  PTN_RESPONSABLES.forEach((r, i) => rows.push(['responsable', r, r, null, i]));
+  PTN_CATEGORIES_SEED.forEach((c, i) => rows.push(['categorie', c, c, null, i]));
+  PTN_VILLES_SEED.forEach((v, i) => rows.push(['ville', v.name, v.name, v.code, i]));
+  PTN_PRIORITES_SEED.forEach((p, i) => rows.push(['priorite', p.value, p.label, null, i]));
+  PTN_STATUTS_SEED.forEach((s, i) => rows.push(['statut', s, s, null, i]));
+  PTN_RESPONSABLES_SEED.forEach((r, i) => rows.push(['responsable', r, r, null, i]));
 
   for (const [type, value, label, code, sort] of rows) {
     await safe(
@@ -196,19 +209,13 @@ export async function ensurePtnSchema(): Promise<void> {
   return ptnSchemaInitPromise;
 }
 
-// ─── Server-side ID generation (PTN-xxx / CON-xxx) ────────────────────────────
-// Computes the next sequential, zero-padded id. Used inside a transaction so two
-// concurrent inserts can't collide on the same number.
 export async function nextPrefixedId(
   table: 'ptn_partenaires' | 'ptn_contacts',
   prefix: 'PTN' | 'CON',
-  conn?: mariadb.Connection
 ): Promise<string> {
   const sql = `SELECT id FROM ${table} WHERE id LIKE ? ORDER BY CAST(SUBSTRING(id, 5) AS UNSIGNED) DESC LIMIT 1`;
   const params = [`${prefix}-%`];
-  const rows = conn
-    ? ((await conn.query(sql, params)) as Array<{ id?: string }>)
-    : await queryRows<{ id?: string }>(sql, params);
+  const rows = await queryRows<{ id?: string }>(sql, params);
   let n = 0;
   const last = Array.isArray(rows) ? rows[0]?.id : undefined;
   if (last) {

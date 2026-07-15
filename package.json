@@ -1,15 +1,26 @@
 {
-  "name": "crm",
-  "version": "1.0.0",
+  "name": "crm-platform",
+  "version": "2.0.0",
   "private": true,
-  "description": "Standalone, integrable CRM — contacts, pipeline, suppliers, documents, admins, analytics.",
+  "description": "Multi-tenant CRM Platform — contacts, pipeline, suppliers, documents, admins, analytics, connectors.",
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@crm/auth": "*",
+    "@crm/core": "*",
+    "@crm/crm": "*",
+    "@crm/database": "*",
+    "@tanstack/react-query": "^5.101.2",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^20",
     "@types/opossum": "^8.1.9",
@@ -35,8 +46,10 @@
     "zod": "^3.23.8"
   },
   "devDependencies": {
+    "@vitejs/plugin-react": "^6.0.3",
     "eslint": "^8",
-    "eslint-config-next": "14.2.35"
+    "eslint-config-next": "14.2.35",
+    "vitest": "^4.1.10"
   },
   "overrides": {
     "brace-expansion@1.1.12": "1.1.13",

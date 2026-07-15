@@ -1,0 +1,46 @@
+services:
+  db:
+    image: mariadb:11
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD:-crm_root_password}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-crm}
+      MYSQL_USER: ${MYSQL_USER:-crm}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-crm_root_password}
+    ports:
+      - "3306:3306"
+    volumes:
+      - crm_db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: "mysql://root:${MYSQL_PASSWORD:-crm_root_password}@db:3306/${MYSQL_DATABASE:-crm}"
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET}
+      NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3000}
+      NEXT_PUBLIC_CRM_BRAND: ${NEXT_PUBLIC_CRM_BRAND:-CRM}
+      CRM_ENABLE_BOOKING_SYNC: ${CRM_ENABLE_BOOKING_SYNC:-false}
+      CRM_ENABLE_PARTNERS: ${CRM_ENABLE_PARTNERS:-false}
+      CRM_ENABLE_ACTIVITIES: ${CRM_ENABLE_ACTIVITIES:-false}
+      EMERGENCY_ADMIN_EMAIL: ${EMERGENCY_ADMIN_EMAIL:-}
+      EMERGENCY_ADMIN_PASSWORD: ${EMERGENCY_ADMIN_PASSWORD:-}
+      EMERGENCY_TENANT_ID: ${EMERGENCY_TENANT_ID:-1}
+      ADMIN_BOOTSTRAP_TOKEN: ${ADMIN_BOOTSTRAP_TOKEN:-}
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@example.com}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-changeme}
+      SEED_ADMIN_NAME: ${SEED_ADMIN_NAME:-Admin}
+      CRM_SECRET_TOKEN: ${CRM_SECRET_TOKEN:-}
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  crm_db_data:

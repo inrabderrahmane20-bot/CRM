@@ -61,8 +61,7 @@ export default withAuth(
     }
 
     // 4. Protect the CRM
-    // TEMP DEV BYPASS: set to false (or delete this block's guard) to re-enable auth before deploy.
-    const CRM_AUTH_BYPASS = true;
+    const CRM_AUTH_BYPASS = process.env.CRM_AUTH_BYPASS === 'true';
     if (isCrmRoute && !CRM_AUTH_BYPASS) {
       if (!isAuth) {
         let from = req.nextUrl.pathname;

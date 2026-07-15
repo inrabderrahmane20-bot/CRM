@@ -1,0 +1,485 @@
+openapi: '3.1.0'
+info:
+  title: CRM Platform API
+  version: 2.0.0
+  description: |
+    Multi-tenant CRM Platform REST API.
+    All endpoints require NextAuth session (`getSessionUser()`).
+    Tenant isolation is enforced via JWT-scoped `tenantId`.
+  contact:
+    name: CRM Platform
+
+servers:
+  - url: http://localhost:3000
+    description: Local development
+
+security:
+  - sessionAuth: []
+
+components:
+  securitySchemes:
+    sessionAuth:
+      type: apiKey
+      in: header
+      name: next-auth.session-token
+      description: NextAuth JWT session cookie
+
+  schemas:
+    Contact:
+      type: object
+      properties:
+        id: { type: integer }
+        tenantId: { type: integer }
+        clientCode: { type: string, nullable: true }
+        fullName: { type: string, nullable: true }
+        firstName: { type: string, nullable: true }
+        lastName: { type: string, nullable: true }
+        email: { type: string, nullable: true }
+        phone: { type: string, nullable: true }
+        source: { type: string, enum: [manual, booking, import, webhook, connector] }
+        status: { type: string, enum: [pending_confirmation, active, inactive, refused, vip, cancelled] }
+        isVip: { type: boolean }
+        tags: { type: array, items: { type: string } }
+        notes: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+
+    Deal:
+      type: object
+      properties:
+        id: { type: integer }
+        tenantId: { type: integer }
+        title: { type: string }
+        stageId: { type: integer }
+        value: { type: number, nullable: true }
+        priority: { type: string, enum: [low, medium, high] }
+        contactId: { type: integer, nullable: true }
+
+    Partner:
+      type: object
+      properties:
+        id: { type: string, example: PTN-001 }
+        nomCommercial: { type: string }
+        categorie: { type: string, nullable: true }
+        ville: { type: string, nullable: true }
+        statut: { type: string }
+        priorite: { type: string, nullable: true }
+
+    Supplier:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        contactName: { type: string, nullable: true }
+        email: { type: string, nullable: true }
+        status: { type: string }
+
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+
+paths:
+  /api/crm/contacts:
+    get:
+      summary: List contacts
+      tags: [Contacts]
+      parameters:
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: source
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: vipOnly
+          in: query
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: Contact list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  contacts:
+                    type: array
+                    items: { $ref: '#/components/schemas/Contact' }
+    post:
+      summary: Create contact
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                fullName: { type: string }
+                email: { type: string }
+                phone: { type: string }
+                source: { type: string }
+                status: { type: string }
+      responses:
+        '201':
+          description: Created
+        '400':
+          description: Validation error
+
+  /api/crm/contacts/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    get:
+      summary: Get contact with relations
+      tags: [Contacts]
+      responses:
+        '200':
+          description: Contact detail
+        '404':
+          description: Not found
+    patch:
+      summary: Update contact
+      tags: [Contacts]
+      responses:
+        '200':
+          description: Updated
+    delete:
+      summary: Delete contact
+      tags: [Contacts]
+      responses:
+        '200':
+          description: Deleted
+
+  /api/crm/contacts/{id}/interactions:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    get:
+      summary: List contact interactions
+      tags: [Interactions]
+      responses:
+        '200':
+          description: Interaction list
+    post:
+      summary: Create interaction
+      tags: [Interactions]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type: { type: string, enum: [note, call, email, meeting] }
+                content: { type: string }
+                deal_id: { type: integer }
+      responses:
+        '201':
+          description: Created
+
+  /api/crm/contacts/{id}/documents:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    get:
+      summary: List contact documents (metadata only)
+      tags: [Documents]
+      responses:
+        '200':
+          description: Document list
+    post:
+      summary: Upload document
+      tags: [Documents]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                file_name: { type: string }
+                file_type: { type: string }
+                file_size: { type: integer }
+                file_data: { type: string, description: Base64 encoded }
+      responses:
+        '201':
+          description: Created
+        '413':
+          description: File too large
+    patch:
+      summary: Get document with file_data (for download)
+      tags: [Documents]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                doc_id: { type: integer }
+      responses:
+        '200':
+          description: Full document
+    delete:
+      summary: Delete document
+      tags: [Documents]
+      parameters:
+        - name: doc_id
+          in: query
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Deleted
+
+  /api/crm/deals:
+    get:
+      summary: List deals
+      tags: [Deals]
+      parameters:
+        - name: stageId
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Deal list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deals:
+                    type: array
+                    items: { $ref: '#/components/schemas/Deal' }
+    post:
+      summary: Create deal
+      tags: [Deals]
+      responses:
+        '201':
+          description: Created
+
+  /api/crm/deals/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    get:
+      summary: Get deal
+      tags: [Deals]
+    patch:
+      summary: Update deal
+      tags: [Deals]
+    delete:
+      summary: Delete deal
+      tags: [Deals]
+
+  /api/crm/stages:
+    get:
+      summary: List pipeline stages
+      tags: [Pipeline]
+      responses:
+        '200':
+          description: Stage list
+
+  /api/crm/fournisseurs:
+    get:
+      summary: List suppliers
+      tags: [Suppliers]
+      responses:
+        '200':
+          description: Supplier list
+    post:
+      summary: Create supplier
+      tags: [Suppliers]
+      responses:
+        '201':
+          description: Created
+
+  /api/crm/fournisseurs/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    patch:
+      summary: Update supplier
+      tags: [Suppliers]
+    delete:
+      summary: Delete supplier
+      tags: [Suppliers]
+
+  /api/crm/partenaires:
+    get:
+      summary: List partners
+      tags: [Partners]
+      parameters:
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: categorie
+          in: query
+          schema: { type: string }
+        - name: statut
+          in: query
+          schema: { type: string }
+        - name: ville
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Partner list
+    post:
+      summary: Create partner
+      tags: [Partners]
+      responses:
+        '201':
+          description: Created
+
+  /api/crm/partenaires/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: Get partner detail with relations
+      tags: [Partners]
+    patch:
+      summary: Update partner
+      tags: [Partners]
+    delete:
+      summary: Delete partner
+      tags: [Partners]
+
+  /api/crm/partenaires/contacts:
+    get:
+      summary: List partner contacts
+      tags: [Partners]
+    post:
+      summary: Create partner contact
+      tags: [Partners]
+
+  /api/crm/partenaires/catalogue:
+    get:
+      summary: List catalogue items
+      tags: [Partners]
+    post:
+      summary: Create catalogue item
+      tags: [Partners]
+
+  /api/crm/partenaires/commissions:
+    get:
+      summary: List commissions
+      tags: [Partners]
+    post:
+      summary: Create commission
+      tags: [Partners]
+
+  /api/crm/partenaires/devis:
+    get:
+      summary: List devis (quotes)
+      tags: [Partners]
+    post:
+      summary: Create devis
+      tags: [Partners]
+
+  /api/crm/partenaires/suivi:
+    get:
+      summary: List follow-ups
+      tags: [Partners]
+    post:
+      summary: Create follow-up
+      tags: [Partners]
+
+  /api/crm/partenaires/dashboard:
+    get:
+      summary: Partner dashboard KPIs
+      tags: [Partners]
+
+  /api/crm/partenaires/parametres:
+    get:
+      summary: Reference data for dropdowns
+      tags: [Partners]
+
+  /api/crm/analytics:
+    get:
+      summary: Analytics dashboard data
+      tags: [Analytics]
+      responses:
+        '200':
+          description: Dashboard KPIs
+
+  /api/crm/admins:
+    get:
+      summary: List admin users
+      tags: [Admin]
+    post:
+      summary: Create admin user
+      tags: [Admin]
+
+  /api/crm/admins/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    patch:
+      summary: Update admin
+      tags: [Admin]
+    delete:
+      summary: Demote admin
+      tags: [Admin]
+
+  /api/crm/admin-activity:
+    get:
+      summary: Audit log
+      tags: [Admin]
+
+  /api/crm/sync:
+    post:
+      summary: Sync bookings to contacts
+      tags: [Sync]
+
+  /api/crm/auth:
+    post:
+      summary: Verify CRM secret token
+      tags: [Auth]
+
+  /api/crm/revoke-sessions:
+    post:
+      summary: Revoke all admin sessions
+      tags: [Admin]
+
+  /api/integrations/activities:
+    get:
+      summary: List host activities (optional integration)
+      tags: [Integrations]
+
+  /api/integrations/bookings:
+    get:
+      summary: List host bookings (optional integration)
+      tags: [Integrations]
+
+  /api/integrations/partners:
+    get:
+      summary: List partner applications
+      tags: [Integrations]
+    post:
+      summary: Submit partner application (public)
+      tags: [Integrations]
+    patch:
+      summary: Update partner application status
+      tags: [Integrations]
+    delete:
+      summary: Delete partner application
+      tags: [Integrations]

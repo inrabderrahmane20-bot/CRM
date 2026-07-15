@@ -1,0 +1,16 @@
+export type { Tenant, TenantPlan, TenantConfig } from './types/tenant';
+export type { User, UserRole, Permission } from './types/user';
+export { ROLE_HIERARCHY, DEFAULT_ROLE_PERMISSIONS } from './types/user';
+export type { Contact, ContactStatus, ContactSource, CreateContactInput, UpdateContactInput, ContactFilters } from './types/contact';
+export type { Deal, DealPriority, PipelineStage, CreateDealInput, UpdateDealInput } from './types/deal';
+export type { Supplier, CreateSupplierInput, UpdateSupplierInput } from './types/supplier';
+export type { Interaction, CreateInteractionInput, Activity, Task, Document } from './types/activity';
+export type { Partner, PartnerContact, CatalogueItem, Commission, SuiviCommercial, Devis, DevisLigne, PartnerStatus, PartnerPriority, PartnerCategorie, CreatePartnerInput, UpdatePartnerInput, CreatePartnerContactInput, UpdatePartnerContactInput, CreateCatalogueInput, UpdateCatalogueInput, CreateCommissionInput, UpdateCommissionInput, CreateSuiviInput, UpdateSuiviInput, CreateDevisInput, UpdateDevisInput, PartnerFilters, PartnerDashboard } from './types/partner';
+export type { Integration, IntegrationStatus, SyncStatus, Webhook, SyncLog, ConnectorConfig } from './types/integration';
+export type { Workflow, WorkflowTrigger, WorkflowCondition, WorkflowAction, TriggerType, ConditionOperator, ActionType, AutomationLog } from './types/automation';
+export type { CRMEvent, EventType, EntityType, EventHandler } from './types/event';
+export type { QueryParams, PaginatedResult, SyncOptions, SyncResult, ConnectionStatus, WebhookConfig, WebhookRegistration, WebhookPayload, WebhookResult, AuthResult, ConnectorCapability } from './types/common';
+export type { CRMConnector } from './interfaces/connector';
+export type { IContactService, IDealService, ISupplierService, IInteractionService, IAnalyticsService } from './interfaces/service';
+export type { EventBus } from './interfaces/event-bus';
+export type { IContactRepository, IDealRepository, ISupplierRepository, IInteractionRepository, IDocumentRepository, IPartnerRepository, IAnalyticsRepository, IAuditRepository, IUserRepository } from './interfaces/repository';
